@@ -2,6 +2,10 @@
 
 Aplikasi kasir multi-menu untuk Windows. Server memakai Python 3 dan SQLite bawaan Python; tidak perlu memasang paket Python atau Node tambahan.
 
+## Pratinjau UI di Vercel
+
+Vercel menampilkan mode demo baca-saja dengan produk contoh agar antarmuka dapat dilihat. Pesanan dan perubahan stok tidak disimpan. Deployment statis ini tidak menjalankan server Python atau database SQLite aplikasi. Untuk transaksi sungguhan, jalankan server lokal sesuai petunjuk di bawah; penggunaan cloud memerlukan backend dan database yang di-host terpisah.
+
 ## Menjalankan server dan web di komputer kasir utama
 
 Server menyimpan database dan melayani web. Jalankan server pada komputer yang akan menjadi komputer kasir utama:

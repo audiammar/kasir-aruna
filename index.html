@@ -66,6 +66,7 @@
     .button-light { border: 1px solid var(--line); background: white; color: var(--ink); }
     .button-danger { border: 1px solid #f0d0c9; background: #fff5f2; color: var(--red); }
     .button:disabled { cursor: not-allowed; opacity: .5; }
+    .preview-notice { margin: 18px 0 0; padding: 12px 14px; border: 1px solid #e8d7a8; border-radius: 10px; background: #fff8e6; color: #70551d; font-size: 12px; }
     .empty { grid-column: 1 / -1; padding: 30px 16px; border: 1px dashed #daddd2; border-radius: 12px; color: var(--muted); text-align: center; }
     .panel { padding: 22px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); box-shadow: var(--shadow); }
     .panel h2 { margin: 0 0 4px; font-size: 19px; }
@@ -157,6 +158,8 @@
       <button class="button button-primary" id="quick-add-button" type="button">＋ Tambah produk</button>
     </div>
 
+    <p class="preview-notice hidden" id="preview-notice" role="status">Mode demo: produk contoh untuk pratinjau. Pesanan dan perubahan stok tidak disimpan.</p>
+
     <nav class="tabs" aria-label="Menu kasir">
       <button class="tab active" type="button" data-view="cashier">Kasir</button>
       <button class="tab" type="button" data-view="catalog">Kelola produk</button>
@@ -232,7 +235,7 @@
       </article>
     </section>
 
-    <p class="footer-note">Data disimpan pada komputer server toko. Pembayaran dan pengiriman tidak termasuk dalam alur ini.</p>
+    <p class="footer-note" id="footer-note">Data disimpan pada komputer server toko. Pembayaran dan pengiriman tidak termasuk dalam alur ini.</p>
   </main>
 
   <div class="modal-backdrop hidden" id="add-cart-modal" role="dialog" aria-modal="true" aria-labelledby="add-cart-title">
@@ -284,8 +287,15 @@
     (function () {
       "use strict";
 
+      var isPreviewMode = /(^|\.)vercel\.app$/i.test(window.location.hostname) ||
+        new URLSearchParams(window.location.search).get("demo") === "1";
       var products = [];
       var orders = [];
+      var previewProducts = [
+        { id: 901, code: "DRK-01", name: "Americano", description: "Espresso dengan air hangat.", stock: 12 },
+        { id: 902, code: "DRK-02", name: "Cappuccino", description: "Espresso, susu steamed, dan foam lembut.", stock: 8 },
+        { id: 903, code: "FOOD-01", name: "Croissant", description: "Pastry renyah untuk teman minum kopi.", stock: 5 }
+      ];
       var cart = [];
       var selectedProduct = null;
       var pendingOrder = null;
@@ -382,8 +392,8 @@
             '<div class="product-details"><h3>' + escapeHtml(product.name) + '</h3>' +
             '<p class="product-description">' + escapeHtml(description) + '</p>' +
             '<div class="stock-row"><span class="stock-label">Stok tersedia</span><span class="stock-value">' + product.stock + ' <small>pcs</small></span></div>' +
-            '<div class="product-actions"><button class="button button-primary add-cart-button" data-product-id="' + product.id + '"' + (product.stock < 1 ? " disabled" : "") + '>Tambah ke pesanan</button>' +
-            '<button class="button button-light edit-shortcut" data-product-id="' + product.id + '" title="Edit produk" aria-label="Edit ' + escapeHtml(product.name) + '">Edit</button></div></div></article>';
+            '<div class="product-actions"><button class="button button-primary add-cart-button" data-product-id="' + product.id + '"' + (isPreviewMode || product.stock < 1 ? " disabled" : "") + '>Tambah ke pesanan</button>' +
+            '<button class="button button-light edit-shortcut" data-product-id="' + product.id + '" title="Edit produk" aria-label="Edit ' + escapeHtml(product.name) + '"' + (isPreviewMode ? " disabled" : "") + '>Edit</button></div></div></article>';
         }).join("");
         renderCartSummary();
       }
@@ -394,8 +404,8 @@
         body.innerHTML = products.map(function (product) {
           return "<tr><td><strong>" + escapeHtml(product.name) + "</strong><small>" + escapeHtml(product.code) + "</small></td>" +
             "<td>" + product.stock + " pcs</td><td><div class=\"table-actions\">" +
-            '<button class="button button-light edit-product" data-product-id="' + product.id + '">Edit</button>' +
-            '<button class="button button-danger deactivate-product" data-product-id="' + product.id + '">Nonaktifkan</button>' +
+            '<button class="button button-light edit-product" data-product-id="' + product.id + '"' + (isPreviewMode ? " disabled" : "") + '>Edit</button>' +
+            '<button class="button button-danger deactivate-product" data-product-id="' + product.id + '"' + (isPreviewMode ? " disabled" : "") + '>Nonaktifkan</button>' +
             "</div></td></tr>";
         }).join("");
       }
@@ -846,10 +856,28 @@
         if (event.target.id === "reservation-modal") closeReservation();
       });
 
-      refreshData(false);
-      refreshTimer = window.setInterval(function () { refreshData(true); }, 5000);
-      window.addEventListener("focus", function () { refreshData(true); });
-      window.addEventListener("beforeunload", function () { window.clearInterval(refreshTimer); });
+      if (isPreviewMode) {
+        products = previewProducts;
+        orders = [];
+        document.getElementById("preview-notice").classList.remove("hidden");
+        document.getElementById("connection-label").textContent = "Mode demo";
+        document.getElementById("connection-label").parentElement.querySelector(".status-dot").style.background = "#e1b654";
+        document.getElementById("product-summary").textContent = products.length + " produk contoh";
+        document.getElementById("footer-note").textContent = "Pratinjau antarmuka saja — data contoh, transaksi dan perubahan stok tidak disimpan.";
+        document.getElementById("quick-add-button").disabled = true;
+        document.getElementById("open-cart-button").disabled = true;
+        document.querySelectorAll("#product-form input, #product-form textarea, #product-form button").forEach(function (control) {
+          control.disabled = true;
+        });
+        renderProducts();
+        renderCatalog();
+        renderHistory();
+      } else {
+        refreshData(false);
+        refreshTimer = window.setInterval(function () { refreshData(true); }, 5000);
+        window.addEventListener("focus", function () { refreshData(true); });
+        window.addEventListener("beforeunload", function () { window.clearInterval(refreshTimer); });
+      }
     }());
   </script>
 </body>
