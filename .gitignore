@@ -1,0 +1,8 @@
+*.db
+*.db-*
+__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+.github/modernize/.runtime/
