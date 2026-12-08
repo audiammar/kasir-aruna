@@ -158,7 +158,7 @@
       <button class="button button-primary" id="quick-add-button" type="button">＋ Tambah produk</button>
     </div>
 
-    <p class="preview-notice hidden" id="preview-notice" role="status">Mode demo: produk contoh untuk pratinjau. Pesanan dan perubahan stok tidak disimpan.</p>
+    <p class="preview-notice hidden" id="preview-notice" role="status">Mode demo: pesanan dan stok hanya disimulasikan di browser ini. Perubahan hilang saat halaman dimuat ulang dan tidak disimpan ke server.</p>
 
     <nav class="tabs" aria-label="Menu kasir">
       <button class="tab active" type="button" data-view="cashier">Kasir</button>
@@ -319,6 +319,8 @@
 
       async function api(path, options) {
         var settings = options || {};
+        if (isPreviewMode) return previewApi(path, settings);
+
         var response;
         try {
           response = await fetch(path, {
@@ -349,13 +351,91 @@
         return data;
       }
 
+      function previewApi(path, settings) {
+        var method = settings.method || "GET";
+        if (path === "/api/products" && method === "GET") {
+          return { products: products.map(function (product) { return Object.assign({}, product); }) };
+        }
+        if (path === "/api/orders" && method === "GET") {
+          return { orders: orders.slice() };
+        }
+        if (path !== "/api/orders" || method !== "POST") {
+          throw new Error("Fitur ini tidak tersedia pada pratinjau demo.");
+        }
+
+        var payload = settings.body;
+        if (!payload || !Array.isArray(payload.items) || !payload.items.length) {
+          throw new Error("Tambahkan minimal satu menu ke pesanan.");
+        }
+        var rejected = [];
+        var accepted = [];
+        payload.items.forEach(function (item) {
+          var product = products.find(function (entry) { return entry.id === item.product_id; });
+          if (!product) {
+            rejected.push({
+              product_name: "Menu tidak tersedia",
+              requested: item.quantity,
+              available: 0,
+              reason: "PRODUK_TIDAK_DITEMUKAN"
+            });
+          } else if (product.stock < item.quantity) {
+            rejected.push({
+              product_name: product.name,
+              requested: item.quantity,
+              available: product.stock,
+              reason: "STOK_TIDAK_CUKUP"
+            });
+          } else {
+            accepted.push({ product: product, quantity: item.quantity, available: product.stock });
+          }
+        });
+        if (rejected.length) {
+          var failure = new Error("Pesanan demo tidak dibuat. Periksa stok dan ubah jumlah.");
+          failure.code = rejected.some(function (item) { return item.reason === "STOK_TIDAK_CUKUP"; }) ?
+            "STOK_TIDAK_CUKUP" : "MENU_TIDAK_TERSEDIA";
+          failure.rejected = rejected;
+          throw failure;
+        }
+
+        var orderId = "DEMO-" + String(orders.length + 1).padStart(3, "0");
+        var createdAt = new Date().toISOString();
+        var items = accepted.map(function (entry) {
+          entry.product.stock -= entry.quantity;
+          return {
+            product_id: entry.product.id,
+            product_code: entry.product.code,
+            product_name: entry.product.name,
+            quantity: entry.quantity,
+            available_stock: entry.available,
+            status: "TERKONFIRMASI",
+            created_at: createdAt
+          };
+        });
+        orders.unshift({
+          id: orderId,
+          customer: payload.customer.trim(),
+          status: "TERKONFIRMASI",
+          created_at: createdAt,
+          items: items
+        });
+        return { order_id: orderId, status: "TERKONFIRMASI", items: items };
+      }
+
       function setConnection(connected) {
         var label = document.getElementById("connection-label");
-        label.textContent = connected ? "Terhubung ke server toko" : "Server tidak terhubung";
-        label.parentElement.querySelector(".status-dot").style.background = connected ? "#a8d38b" : "#e79a7f";
+        label.textContent = isPreviewMode ? "Mode demo" : connected ? "Terhubung ke server toko" : "Server tidak terhubung";
+        label.parentElement.querySelector(".status-dot").style.background = isPreviewMode ? "#e1b654" : connected ? "#a8d38b" : "#e79a7f";
       }
 
       async function refreshData(silent) {
+        if (isPreviewMode) {
+          setConnection(false);
+          renderProducts();
+          renderCatalog();
+          renderHistory();
+          document.getElementById("product-summary").textContent = products.length + " produk contoh";
+          return;
+        }
         if (loading) return;
         loading = true;
         try {
@@ -392,7 +472,7 @@
             '<div class="product-details"><h3>' + escapeHtml(product.name) + '</h3>' +
             '<p class="product-description">' + escapeHtml(description) + '</p>' +
             '<div class="stock-row"><span class="stock-label">Stok tersedia</span><span class="stock-value">' + product.stock + ' <small>pcs</small></span></div>' +
-            '<div class="product-actions"><button class="button button-primary add-cart-button" data-product-id="' + product.id + '"' + (isPreviewMode || product.stock < 1 ? " disabled" : "") + '>Tambah ke pesanan</button>' +
+            '<div class="product-actions"><button class="button button-primary add-cart-button" data-product-id="' + product.id + '"' + (product.stock < 1 ? " disabled" : "") + '>Tambah ke pesanan</button>' +
             '<button class="button button-light edit-shortcut" data-product-id="' + product.id + '" title="Edit produk" aria-label="Edit ' + escapeHtml(product.name) + '"' + (isPreviewMode ? " disabled" : "") + '>Edit</button></div></div></article>';
         }).join("");
         renderCartSummary();
@@ -792,7 +872,7 @@
             return item.product_name + " × " + item.quantity;
           }).join(", ");
           box.className = "alert success";
-          box.innerHTML = "<strong>Pesanan berhasil — " + escapeHtml(result.order_id) + "</strong>" +
+          box.innerHTML = "<strong>" + (isPreviewMode ? "Simulasi pesanan berhasil — " : "Pesanan berhasil — ") + escapeHtml(result.order_id) + "</strong>" +
             "<span>Menu terkonfirmasi: " + escapeHtml(acceptedText) + ".</span>";
           cart = [];
           renderCartLines();
@@ -814,7 +894,7 @@
           message.textContent = error.message;
           resultBox.appendChild(title);
           resultBox.appendChild(message);
-          error.rejected.forEach(function (item) {
+          (error.rejected || []).forEach(function (item) {
             var detail = document.createElement("div");
             detail.textContent = item.reason === "PRODUK_TIDAK_DITEMUKAN" ?
               item.product_name + " sudah tidak tersedia." :
@@ -863,9 +943,8 @@
         document.getElementById("connection-label").textContent = "Mode demo";
         document.getElementById("connection-label").parentElement.querySelector(".status-dot").style.background = "#e1b654";
         document.getElementById("product-summary").textContent = products.length + " produk contoh";
-        document.getElementById("footer-note").textContent = "Pratinjau antarmuka saja — data contoh, transaksi dan perubahan stok tidak disimpan.";
+        document.getElementById("footer-note").textContent = "Mode demo — transaksi dan stok hanya simulasi di browser ini; muat ulang halaman untuk mengatur ulang data.";
         document.getElementById("quick-add-button").disabled = true;
-        document.getElementById("open-cart-button").disabled = true;
         document.querySelectorAll("#product-form input, #product-form textarea, #product-form button").forEach(function (control) {
           control.disabled = true;
         });
